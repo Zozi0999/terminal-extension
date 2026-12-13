@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const http = require('http');
+const { spawn, execSync } = require('child_process');
 
 let pty;
 let ptyProcess = null;
@@ -246,7 +247,187 @@ process.stdin.on('data', (data) => {
   }
 });
 
+const TUNNEL_PORT = parseInt(process.env.TERM_TUNNEL_PORT || '4050', 10) || 4050;
+const EXPECTED_TUNNEL_SERVER_VERSION = '2026-12-01-zoz-v2';
+const TUNNEL_STATE_FILE = process.env.TERM_TUNNEL_STATE_FILE
+  || (TUNNEL_PORT === 4050 ? path.join(__dirname, 'tunnel-state.json') : path.join(__dirname, `tunnel-state-${TUNNEL_PORT}.json`));
+
+function readPersistedTunnelFallback() {
+  let pin = '------';
+  try {
+    if (fs.existsSync(TUNNEL_STATE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(TUNNEL_STATE_FILE, 'utf8'));
+      if (raw && typeof raw.pin === 'string' && /^\d{6}$/.test(raw.pin)) {
+        pin = raw.pin;
+      }
+    }
+  } catch (_) {}
+  return {
+    active: false,
+    tunnelUrl: '',
+    wssUrl: '',
+    pairingUrl: '',
+    pin,
+    qrDataUrl: '',
+    sessions: []
+  };
+}
+
+function queryTunnelApi(endpoint, method = 'GET', timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: TUNNEL_PORT,
+      path: endpoint,
+      method,
+      timeout: timeoutMs
+    }, (res) => {
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { raw += chunk; });
+      res.on('end', () => {
+        let data = {};
+        try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+        const status = res.statusCode || 500;
+        resolve({ ok: status >= 200 && status < 300, status, data });
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error(`Timeout after ${timeoutMs}ms`));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function stopStaleTunnelServer(statusData = {}) {
+  let shutdownAccepted = false;
+  try {
+    const res = await queryTunnelApi('/api/tunnel/shutdown', 'POST', 1000);
+    shutdownAccepted = Boolean(res && res.ok);
+  } catch (_) {}
+
+  if (!shutdownAccepted) {
+    let targetPid = Number(statusData && statusData.serverPid);
+    if (!Number.isInteger(targetPid) || targetPid <= 0) {
+      try {
+        if (fs.existsSync(TUNNEL_STATE_FILE)) {
+          const raw = JSON.parse(fs.readFileSync(TUNNEL_STATE_FILE, 'utf8'));
+          if (raw && Number.isInteger(Number(raw.serverPid))) {
+            targetPid = Number(raw.serverPid);
+          }
+        }
+      } catch (_) {}
+    }
+    if (Number.isInteger(targetPid) && targetPid > 0 && targetPid !== process.pid) {
+      log(`Menghentikan tunnel-server usang PID ${targetPid} agar diperbarui ke versi ${EXPECTED_TUNNEL_SERVER_VERSION}...`);
+      try {
+        if (process.platform === 'win32') {
+          execSync(`taskkill /F /PID ${targetPid}`, { stdio: 'ignore', timeout: 3000 });
+        } else {
+          process.kill(targetPid, 'SIGTERM');
+        }
+      } catch (_) {}
+    }
+  }
+
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    try {
+      await queryTunnelApi('/api/tunnel/status', 'GET', 250);
+      await new Promise(r => setTimeout(r, 100));
+    } catch (_) {
+      return;
+    }
+  }
+}
+
+async function ensureTunnelServerRunning() {
+  try {
+    const check = await queryTunnelApi('/api/tunnel/status', 'GET', 600);
+    if (check.ok) {
+      if (check.data && check.data.serverVersion === EXPECTED_TUNNEL_SERVER_VERSION) {
+        return true;
+      }
+      await stopStaleTunnelServer(check.data);
+    }
+  } catch (_) {}
+
+  const serverScript = path.join(__dirname, 'tunnel-server.js');
+  const child = spawn(process.execPath, [serverScript], {
+    windowsHide: true,
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, TERM_TUNNEL_PORT: String(TUNNEL_PORT) }
+  });
+  child.unref();
+
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    try {
+      const check = await queryTunnelApi('/api/tunnel/status', 'GET', 400);
+      if (check.ok && check.data && check.data.serverVersion === EXPECTED_TUNNEL_SERVER_VERSION) return true;
+    } catch (_) {}
+    await new Promise(r => setTimeout(r, 150));
+  }
+  throw new Error('Gagal memulai tunnel-server lokal pada port ' + TUNNEL_PORT);
+}
+
+async function handleTunnelCommand(message) {
+  const reqId = message.reqId || '';
+  try {
+    if (message.type === 'tunnel-status') {
+      try {
+        const res = await queryTunnelApi('/api/tunnel/status', 'GET', 500);
+        if (res.ok) {
+          if (res.data && res.data.serverVersion !== EXPECTED_TUNNEL_SERVER_VERSION) {
+            await ensureTunnelServerRunning();
+            const upgraded = await queryTunnelApi('/api/tunnel/status', 'GET', 1000);
+            if (upgraded.ok) {
+              sendMessage({ type: 'tunnel-response', reqId, ok: true, data: upgraded.data });
+              return;
+            }
+          }
+          sendMessage({ type: 'tunnel-response', reqId, ok: true, data: res.data });
+          return;
+        }
+      } catch (_) {}
+      sendMessage({ type: 'tunnel-response', reqId, ok: true, data: readPersistedTunnelFallback() });
+      return;
+    }
+
+    if (message.type === 'tunnel-stop') {
+      try {
+        await ensureTunnelServerRunning();
+        const res = await queryTunnelApi('/api/tunnel/stop', 'POST', 4000);
+        sendMessage({ type: 'tunnel-response', reqId, ok: res.ok, data: res.data, error: res.data?.error });
+      } catch (_) {
+        sendMessage({ type: 'tunnel-response', reqId, ok: true, data: readPersistedTunnelFallback() });
+      }
+      return;
+    }
+
+    await ensureTunnelServerRunning();
+    if (message.type === 'tunnel-start') {
+      const res = await queryTunnelApi('/api/tunnel/start', 'POST', 35000);
+      sendMessage({ type: 'tunnel-response', reqId, ok: res.ok, data: res.data, error: res.data?.error });
+    } else if (message.type === 'tunnel-regen-pin') {
+      const res = await queryTunnelApi('/api/tunnel/regenerate-pin', 'POST', 4000);
+      sendMessage({ type: 'tunnel-response', reqId, ok: res.ok, data: res.data, error: res.data?.error });
+    } else {
+      sendMessage({ type: 'tunnel-response', reqId, ok: false, error: 'Unknown tunnel command' });
+    }
+  } catch (err) {
+    log(`Tunnel command error (${message.type}): ${err.message}`);
+    sendMessage({ type: 'tunnel-response', reqId, ok: false, error: err.message });
+  }
+}
+
 function handleMessage(message) {
+  if (message.type && message.type.startsWith('tunnel-')) {
+    handleTunnelCommand(message);
+    return;
+  }
   if (message.type === 'init') {
     const shellName = message.data.shell || 'powershell.exe';
     const cols = message.data.cols || 80;

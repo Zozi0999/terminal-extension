@@ -14,3 +14,7 @@ host/*.log
 Thumbs.db
 .vscode/
 .idea/
+
+# Tunnel runtime state & binaries
+host/bin/
+host/tunnel-state*.json

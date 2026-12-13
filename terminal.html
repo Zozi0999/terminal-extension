@@ -930,6 +930,96 @@
     }
     #settings-close:hover { background: var(--border); color: var(--text); }
 
+    /* ── Tunnel Modal & Toolbar Dot ── */
+    .tunnel-btn-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      display: inline-block;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .tunnel-btn-dot.active {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+    #tunnel-modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(6,2,2,0.65);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #tunnel-modal-overlay.show { display: flex; animation: overlay-in 0.15s ease; }
+    #tunnel-modal {
+      background: linear-gradient(160deg, #1e0e0e, #170a0a);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      width: 390px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(var(--accent-rgb),0.06);
+      animation: modal-in 0.18s cubic-bezier(.2,.9,.3,1.2);
+    }
+    :root[data-theme="aura-es"] #tunnel-modal {
+      background: linear-gradient(160deg, #0c1a2b, #071019);
+    }
+    #tunnel-modal h3 { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .tunnel-status-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--bg-panel); margin-bottom: 14px;
+    }
+    .tunnel-status-info { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; }
+    .tunnel-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-dim); flex-shrink: 0; }
+    .tunnel-dot.active { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .tunnel-toggle-btn {
+      padding: 6px 12px; border-radius: 7px; border: 1px solid var(--accent);
+      background: rgba(var(--accent-rgb),0.16); color: var(--accent-2);
+      font-size: 12px; font-weight: 600; font-family: inherit; cursor: pointer;
+    }
+    .tunnel-toggle-btn:hover { background: rgba(var(--accent-rgb),0.26); }
+    .tunnel-toggle-btn:disabled { opacity: 0.55; cursor: wait; }
+    .tunnel-field { margin-bottom: 12px; }
+    .tunnel-field-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .tunnel-field-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); }
+    .tunnel-copy-row { display: flex; gap: 6px; align-items: center; }
+    .tunnel-copy-row input {
+      flex: 1; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 7px;
+      color: var(--text); font-size: 11.5px; font-family: 'JetBrains Mono', monospace;
+      padding: 7px 10px; outline: none;
+    }
+    .tunnel-mini-btn {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03); color: var(--text);
+      font-size: 11px; font-family: inherit; cursor: pointer; white-space: nowrap;
+    }
+    .tunnel-mini-btn:hover { border-color: var(--accent); color: var(--accent-2); }
+    .tunnel-pin-digits {
+      flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 20px; font-weight: 700;
+      letter-spacing: 6px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bg-panel); text-align: center; color: var(--accent-2);
+    }
+    .tunnel-qr-wrap { display: flex; gap: 12px; align-items: center; }
+    .tunnel-qr-box {
+      width: 116px; height: 116px; flex-shrink: 0; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg-panel);
+      display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 4px;
+    }
+    #tunnel-qr-img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; background: #fff; }
+    #tunnel-qr-placeholder { font-size: 10.5px; color: var(--text-muted); text-align: center; padding: 8px; line-height: 1.4; }
+    .tunnel-qr-actions { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .tunnel-qr-note { font-size: 11px; color: var(--text-muted); line-height: 1.45; }
+    #tunnel-close {
+      width: 100%; margin-top: 8px; padding: 8px; background: transparent;
+      border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted);
+      font-size: 12px; font-family: inherit; cursor: pointer; transition: all 0.15s;
+    }
+    #tunnel-close:hover { background: var(--border); color: var(--text); }
+
     /* ── Toast notifications ── */
     #toast-container {
       position: fixed;
@@ -1027,6 +1117,11 @@
       <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
       </svg>
+    </button>
+
+    <button class="tb-btn" id="btn-tunnel" title="Terminal Tunnel (Cloudflare WAN)">
+      <span class="tunnel-btn-dot" id="tunnel-btn-dot"></span>
+      <span>☁️ Tunnel</span>
     </button>
 
     <button class="tb-btn icon-only" id="btn-settings" title="Pengaturan">
@@ -1192,6 +1287,62 @@
     <p class="settings-hint">Mengurangi animasi ambient, blur transparansi, dan kedip kursor — cocok saat menjalankan CLI berat seperti Claude Code di laptop dengan GPU lemah.</p>
 
     <button id="settings-close">Tutup</button>
+  </div>
+</div>
+
+<!-- Tunnel Modal -->
+<div id="tunnel-modal-overlay">
+  <div id="tunnel-modal">
+    <h3>☁️ Terminal Tunnel (Cloudflare WAN)</h3>
+    <div class="tunnel-status-row">
+      <div class="tunnel-status-info">
+        <span class="tunnel-dot" id="tunnel-status-dot"></span>
+        <span id="tunnel-status-text">⚪ Tunnel Nonaktif</span>
+      </div>
+      <button type="button" class="tunnel-toggle-btn" id="btn-tunnel-toggle">
+        <span id="label-tunnel-toggle">Nyalakan Tunnel</span>
+      </button>
+    </div>
+
+    <div class="tunnel-field">
+      <div class="tunnel-field-head">
+        <span class="tunnel-field-label">URL Publik Cloudflare Tunnel</span>
+      </div>
+      <div class="tunnel-copy-row">
+        <input type="text" id="tunnel-url-input" readonly placeholder="Tunnel belum aktif" spellcheck="false" />
+        <button type="button" class="tunnel-mini-btn" id="btn-tunnel-copy-url">Salin</button>
+      </div>
+    </div>
+
+    <div class="tunnel-field">
+      <div class="tunnel-field-head">
+        <span class="tunnel-field-label">6-Digit PIN Keamanan</span>
+        <button type="button" class="tunnel-mini-btn" id="btn-tunnel-regen-pin">↻ PIN Baru</button>
+      </div>
+      <div class="tunnel-copy-row">
+        <div class="tunnel-pin-digits" id="tunnel-pin-display">------</div>
+        <button type="button" class="tunnel-mini-btn" id="btn-tunnel-copy-pin">Salin PIN</button>
+      </div>
+    </div>
+
+    <div class="tunnel-field">
+      <div class="tunnel-field-head">
+        <span class="tunnel-field-label">Scan QR Pairing (HP)</span>
+      </div>
+      <div class="tunnel-qr-wrap">
+        <div class="tunnel-qr-box">
+          <img id="tunnel-qr-img" src="" alt="QR Terminal Tunnel" style="display:none" />
+          <div id="tunnel-qr-placeholder">Nyalakan tunnel untuk membuat QR pairing</div>
+        </div>
+        <div class="tunnel-qr-actions">
+          <p class="tunnel-qr-note">Buka kamera HP untuk terhubung langsung ke terminal PowerShell/CMD/WSL di laptop ini via ekstensi.</p>
+          <button type="button" class="tunnel-mini-btn" id="btn-tunnel-copy-link">🔗 Salin Link Pairing</button>
+          <button type="button" class="tunnel-mini-btn" id="btn-tunnel-open-remote">🌐 Buka Remote UI</button>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" id="tunnel-close">Tutup</button>
   </div>
 </div>
 

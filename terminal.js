@@ -196,9 +196,21 @@ const toastContainer  = document.getElementById('toast-container');
 // ════════════════════════════════════════════
 //  Toast notifications
 // ════════════════════════════════════════════
-function showToast(message, type = 'info', duration = 2600) {
+function showToast(message, type = 'info', duration = 2600, opts = {}) {
+  const replaceKey = opts && opts.replaceKey ? String(opts.replaceKey) : '';
+  if (replaceKey) {
+    for (const existing of Array.from(toastContainer.children)) {
+      if (existing.dataset && existing.dataset.toastKey === replaceKey) {
+        existing.remove();
+      }
+    }
+  }
+  while (toastContainer.children.length >= 3) {
+    toastContainer.firstElementChild.remove();
+  }
   const el = document.createElement('div');
   el.className = `toast ${type}`;
+  if (replaceKey) el.dataset.toastKey = replaceKey;
   el.textContent = message;
   toastContainer.appendChild(el);
   setTimeout(() => {
@@ -556,7 +568,7 @@ function createPaneInTab(tab, paneNum, shell) {
     if (isDangerous && state.autoMode === 'safe') {
       if (!state.autoWarned) {
         state.autoWarned = true;
-        showToast(`⚠️ Panel ${paneNum}: prompt berisiko terdeteksi, auto-respond dilewati (mode Aman).`, 'error', 3000);
+        showToast(`⚠️ Panel ${paneNum}: prompt berisiko terdeteksi, auto-respond dilewati (mode Aman).`, 'error', 3000, { replaceKey: `auto-warn-${paneNum}` });
       }
       return;
     }
@@ -583,14 +595,7 @@ function createPaneInTab(tab, paneNum, shell) {
       // kalau frame-nya benar-benar belum berubah, dan tetap menangkap prompt
       // baru yang keburu numpuk di buffer selama menunggu.
       state.lastAutoBuf = state.autoBuf;
-      state.autoWarned = false;
       state.autoPending = false;
-      showToast(
-        isDangerous
-          ? `🔥 Panel ${paneNum}: auto-respond AGRESIF terkirim (mengabaikan kata berisiko).`
-          : `⚡ Panel ${paneNum}: auto-respond terkirim.`,
-        isDangerous ? 'error' : 'info', 1600
-      );
     }, AUTO_RESPOND_DEBOUNCE_MS);
   }
 
@@ -601,8 +606,8 @@ function createPaneInTab(tab, paneNum, shell) {
   };
   const AUTO_MODE_TOAST = {
     off: (n) => [`Auto-respond dimatikan untuk Panel ${n}.`, 'info', 1600],
-    safe: (n) => [`⚡ Auto-respond AMAN diaktifkan untuk Panel ${n} (prompt berisiko dilewati).`, 'info', 1600],
-    aggressive: (n) => [`🔥 Auto-respond AGRESIF diaktifkan untuk Panel ${n} — SEMUA prompt di-ya-kan, termasuk yang berisiko!`, 'error', 2800]
+    safe: (n) => [`⚡ Auto-respond AMAN diaktifkan untuk Panel ${n} (prompt berisiko dilewati).`, 'info', 1800],
+    aggressive: (n) => [`🔥 Auto-respond AGRESIF diaktifkan untuk Panel ${n} — SEMUA prompt di-ya-kan!`, 'error', 2400]
   };
 
   function setAutoMode(mode) {
@@ -615,7 +620,8 @@ function createPaneInTab(tab, paneNum, shell) {
     autoBtnEl.classList.toggle('aggressive', mode === 'aggressive');
     autoBtnEl.title = AUTO_MODE_TITLE[mode];
 
-    showToast(...AUTO_MODE_TOAST[mode](paneNum));
+    const [msg, type, dur] = AUTO_MODE_TOAST[mode](paneNum);
+    showToast(msg, type, dur, { replaceKey: `auto-mode-${paneNum}` });
   }
 
   // Klik ⚡ = popup pilih mode langsung (bukan siklus klik-klik) - lebih cepat
@@ -684,6 +690,7 @@ function createPaneInTab(tab, paneNum, shell) {
   }
 
   term.onData((data) => {
+    state.autoWarned = false;
     if (state.port && state.ready) state.port.postMessage({ type: 'input', data });
     else if (state.port) state.pendingInput.push(data);
   });
@@ -1278,6 +1285,189 @@ window.addEventListener('resize', () => {
 });
 
 // ════════════════════════════════════════════
+//  Terminal Tunnel (Cloudflare WAN via Native Messaging)
+// ════════════════════════════════════════════
+const btnTunnel             = document.getElementById('btn-tunnel');
+const tunnelBtnDot          = document.getElementById('tunnel-btn-dot');
+const tunnelOverlay         = document.getElementById('tunnel-modal-overlay');
+const tunnelStatusDot       = document.getElementById('tunnel-status-dot');
+const tunnelStatusText      = document.getElementById('tunnel-status-text');
+const btnTunnelToggle       = document.getElementById('btn-tunnel-toggle');
+const labelTunnelToggle     = document.getElementById('label-tunnel-toggle');
+const tunnelUrlInput        = document.getElementById('tunnel-url-input');
+const btnTunnelCopyUrl      = document.getElementById('btn-tunnel-copy-url');
+const tunnelPinDisplay      = document.getElementById('tunnel-pin-display');
+const btnTunnelRegenPin     = document.getElementById('btn-tunnel-regen-pin');
+const btnTunnelCopyPin      = document.getElementById('btn-tunnel-copy-pin');
+const tunnelQrImg           = document.getElementById('tunnel-qr-img');
+const tunnelQrPlaceholder   = document.getElementById('tunnel-qr-placeholder');
+const btnTunnelCopyLink     = document.getElementById('btn-tunnel-copy-link');
+const btnTunnelOpenRemote   = document.getElementById('btn-tunnel-open-remote');
+const btnTunnelClose        = document.getElementById('tunnel-close');
+
+let tunnelControlPort = null;
+const tunnelPendingReqs = new Map();
+let nextTunnelReqId = 1;
+let latestTunnelState = { active: false, tunnelUrl: '', wssUrl: '', pairingUrl: '', pin: '------', qrDataUrl: '' };
+
+function getTunnelControlPort() {
+  if (tunnelControlPort) return tunnelControlPort;
+  const port = chrome.runtime.connectNative(hostName);
+  port.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== 'tunnel-response' || !msg.reqId) return;
+    const pending = tunnelPendingReqs.get(msg.reqId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    tunnelPendingReqs.delete(msg.reqId);
+    if (msg.ok) pending.resolve(msg.data || {});
+    else pending.reject(new Error(msg.error || 'Perintah tunnel gagal.'));
+  });
+  port.onDisconnect.addListener(() => {
+    tunnelControlPort = null;
+    for (const [id, pending] of tunnelPendingReqs.entries()) {
+      clearTimeout(pending.timer);
+      tunnelPendingReqs.delete(id);
+      pending.reject(new Error('Koneksi host tunnel terputus.'));
+    }
+  });
+  tunnelControlPort = port;
+  return port;
+}
+
+async function sendTunnelCommand(type) {
+  const timeoutMs = type === 'tunnel-start' ? 40000 : 6000;
+  const reqId = `tun_${Date.now()}_${nextTunnelReqId++}`;
+  const port = getTunnelControlPort();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      tunnelPendingReqs.delete(reqId);
+      reject(new Error(`Timeout perintah ${type}`));
+    }, timeoutMs);
+    tunnelPendingReqs.set(reqId, { resolve, reject, timer });
+    try {
+      port.postMessage({ type, reqId });
+    } catch (err) {
+      clearTimeout(timer);
+      tunnelPendingReqs.delete(reqId);
+      reject(err);
+    }
+  });
+}
+
+function renderTunnelState(data = {}) {
+  latestTunnelState = { ...latestTunnelState, ...data };
+  const isActive = Boolean(latestTunnelState.active && latestTunnelState.tunnelUrl);
+  tunnelBtnDot.classList.toggle('active', isActive);
+  tunnelStatusDot.classList.toggle('active', isActive);
+  tunnelStatusText.textContent = isActive ? '🟢 Tunnel Cloudflare Aktif' : '⚪ Tunnel Nonaktif';
+  labelTunnelToggle.textContent = isActive ? 'Matikan Tunnel' : 'Nyalakan Tunnel';
+  tunnelUrlInput.value = isActive ? latestTunnelState.tunnelUrl : '';
+  tunnelPinDisplay.textContent = latestTunnelState.pin || '------';
+
+  if (isActive && latestTunnelState.qrDataUrl) {
+    tunnelQrImg.src = latestTunnelState.qrDataUrl;
+    tunnelQrImg.style.display = 'block';
+    tunnelQrPlaceholder.style.display = 'none';
+  } else {
+    tunnelQrImg.style.display = 'none';
+    tunnelQrImg.src = '';
+    tunnelQrPlaceholder.style.display = 'block';
+    tunnelQrPlaceholder.textContent = isActive ? 'QR tidak tersedia' : 'Nyalakan tunnel untuk membuat QR pairing';
+  }
+  btnTunnelCopyLink.disabled = !isActive;
+  btnTunnelOpenRemote.disabled = !isActive;
+}
+
+async function refreshTunnelStatus(silent = false) {
+  try {
+    const data = await sendTunnelCommand('tunnel-status');
+    renderTunnelState(data);
+  } catch (err) {
+    if (!silent) showToast(`Gagal membaca status tunnel: ${err.message}`, 'error');
+  }
+}
+
+btnTunnel.addEventListener('click', async () => {
+  tunnelOverlay.classList.add('show');
+  await refreshTunnelStatus();
+});
+btnTunnelClose.addEventListener('click', () => tunnelOverlay.classList.remove('show'));
+tunnelOverlay.addEventListener('click', (e) => {
+  if (e.target === tunnelOverlay) tunnelOverlay.classList.remove('show');
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && tunnelOverlay.classList.contains('show')) {
+    tunnelOverlay.classList.remove('show');
+  }
+});
+
+btnTunnelToggle.addEventListener('click', async () => {
+  const wasActive = Boolean(latestTunnelState.active && latestTunnelState.tunnelUrl);
+  btnTunnelToggle.disabled = true;
+  labelTunnelToggle.textContent = wasActive ? 'Mematikan…' : 'Memulai Tunnel…';
+  try {
+    const data = await sendTunnelCommand(wasActive ? 'tunnel-stop' : 'tunnel-start');
+    renderTunnelState(data);
+    showToast(
+      wasActive ? 'Cloudflare Tunnel dimatikan.' : `⚡ Tunnel aktif: ${data.tunnelUrl}`,
+      wasActive ? 'info' : 'success',
+      2400,
+      { replaceKey: 'tunnel-action' }
+    );
+  } catch (err) {
+    showToast(`Gagal mengontrol tunnel: ${err.message}`, 'error', 2800, { replaceKey: 'tunnel-action' });
+    await refreshTunnelStatus(true);
+  } finally {
+    btnTunnelToggle.disabled = false;
+  }
+});
+
+btnTunnelRegenPin.addEventListener('click', async () => {
+  try {
+    const data = await sendTunnelCommand('tunnel-regen-pin');
+    renderTunnelState(data);
+    showToast(`PIN tunnel baru: ${data.pin}`, 'success', 2000, { replaceKey: 'tunnel-pin' });
+  } catch (err) {
+    showToast(`Gagal membuat PIN baru: ${err.message}`, 'error');
+  }
+});
+
+btnTunnelCopyUrl.addEventListener('click', () => {
+  if (!latestTunnelState.tunnelUrl) return showToast('Tunnel belum aktif.', 'info');
+  navigator.clipboard.writeText(latestTunnelState.tunnelUrl).then(
+    () => showToast('URL tunnel disalin.', 'success', 1500, { replaceKey: 'tunnel-copy' }),
+    () => showToast('Gagal menyalin URL.', 'error')
+  );
+});
+
+btnTunnelCopyPin.addEventListener('click', () => {
+  if (!latestTunnelState.pin || latestTunnelState.pin === '------') return showToast('PIN belum tersedia.', 'info');
+  navigator.clipboard.writeText(latestTunnelState.pin).then(
+    () => showToast(`PIN ${latestTunnelState.pin} disalin.`, 'success', 1500, { replaceKey: 'tunnel-copy' }),
+    () => showToast('Gagal menyalin PIN.', 'error')
+  );
+});
+
+btnTunnelCopyLink.addEventListener('click', () => {
+  const wssFallback = latestTunnelState.wssUrl || (latestTunnelState.tunnelUrl ? latestTunnelState.tunnelUrl.replace(/^http/i, 'ws') : '');
+  const fallbackLink = latestTunnelState.tunnelUrl
+    ? `${latestTunnelState.tunnelUrl}/?pin=${encodeURIComponent(latestTunnelState.pin || '')}${wssFallback ? `&remote_host=${encodeURIComponent(wssFallback)}` : ''}`
+    : '';
+  const link = latestTunnelState.pairingUrl || fallbackLink;
+  if (!link) return showToast('Nyalakan tunnel terlebih dahulu.', 'info');
+  navigator.clipboard.writeText(link).then(
+    () => showToast('Link pairing disalin ke clipboard.', 'success', 1600, { replaceKey: 'tunnel-copy' }),
+    () => showToast('Gagal menyalin link pairing.', 'error')
+  );
+});
+
+btnTunnelOpenRemote.addEventListener('click', () => {
+  const link = latestTunnelState.pairingUrl || latestTunnelState.tunnelUrl;
+  if (!link) return showToast('Nyalakan tunnel terlebih dahulu.', 'info');
+  window.open(link, '_blank', 'noopener');
+});
+
+// ════════════════════════════════════════════
 //  Boot: first tab from URL param or shell picker
 // ════════════════════════════════════════════
 (async () => {
@@ -1290,4 +1480,5 @@ window.addEventListener('resize', () => {
   }
 
   createTerminalTab(shell1);
+  refreshTunnelStatus(true);
 })();

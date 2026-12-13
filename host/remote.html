@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Terminal In-Tab · Remote Tunnel</title>
+  <link rel="stylesheet" href="/xterm.css" />
+  <style>
+    :root {
+      --bg-primary: #120707;
+      --bg-secondary: #1a0b0b;
+      --bg-panel: #170a0a;
+      --border: #3a1717;
+      --text: #fdf2f2;
+      --text-muted: #9a7373;
+      --accent: #ef4444;
+      --accent-2: #f87171;
+      --accent-rgb: 239,68,68;
+      --success: #34d399;
+      --danger: #f87171;
+    }
+    :root[data-theme="aura-es"] {
+      --bg-primary: #050b14;
+      --bg-secondary: #08111d;
+      --bg-panel: #071019;
+      --border: #16324a;
+      --text: #eaf6ff;
+      --text-muted: #7ba3c2;
+      --accent: #38bdf8;
+      --accent-2: #7dd3fc;
+      --accent-rgb: 56,189,248;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; height: 100dvh;
+      background: var(--bg-primary);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    #topbar {
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 10px;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 13px; font-weight: 700; color: var(--text);
+      margin-right: 4px;
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #9a7373; display: inline-block;
+    }
+    .dot.ok { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .dot.err { background: var(--danger); }
+    select, button.ctrl-btn {
+      background: var(--bg-panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    button.ctrl-btn:hover, select:hover { border-color: var(--accent); }
+    button.ctrl-btn.active {
+      background: rgba(var(--accent-rgb), 0.18);
+      border-color: var(--accent);
+      color: var(--accent-2);
+    }
+    button.ctrl-btn.aggressive {
+      background: rgba(248, 113, 113, 0.22);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+    .spacer { flex: 1; }
+    #term-wrap {
+      flex: 1;
+      min-height: 0;
+      padding: 6px 8px;
+      background: var(--bg-primary);
+      position: relative;
+      overflow: hidden;
+    }
+    #term-container { width: 100%; height: 100%; }
+    #touchbar {
+      display: grid;
+      grid-template-columns: repeat(11, minmax(0, 1fr));
+      gap: 4px;
+      padding: 6px;
+      background: var(--bg-secondary);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tkey {
+      background: var(--bg-panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 2px;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .tkey:active { background: rgba(var(--accent-rgb), 0.25); }
+    .tkey.active { background: rgba(var(--accent-rgb), 0.22); border-color: var(--accent); color: var(--accent-2); }
+    .tkey.danger { color: var(--danger); }
+    .tkey.enter-key { background: rgba(var(--accent-rgb), 0.18); border-color: var(--accent); }
+    @media (max-width: 640px) {
+      #touchbar { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    }
+    #pin-overlay {
+      display: none;
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(10, 4, 4, 0.92);
+      backdrop-filter: blur(8px);
+      align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    #pin-overlay.show { display: flex; }
+    .pin-card {
+      width: 100%; max-width: 340px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .pin-card h2 { font-size: 16px; margin-bottom: 6px; }
+    .pin-card p { font-size: 12px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45; }
+    .pin-card input {
+      width: 100%; padding: 10px 12px;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg-primary); color: var(--text);
+      font-size: 18px; letter-spacing: 6px; text-align: center;
+      font-family: monospace; margin-bottom: 12px; outline: none;
+    }
+    .pin-card input:focus { border-color: var(--accent); }
+    .pin-card button {
+      width: 100%; padding: 10px;
+      border-radius: 8px; border: none;
+      background: var(--accent); color: #fff;
+      font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    .pin-err { color: var(--danger); font-size: 12px; margin-top: 8px; min-height: 16px; text-align: center; }
+    #toast-wrap {
+      position: fixed; right: 12px; bottom: 58px; z-index: 60;
+      display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+    }
+    .rtoast {
+      padding: 8px 12px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      font-size: 12px;
+      max-width: 280px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+  <div id="topbar">
+    <div class="brand"><span class="dot" id="conn-dot"></span><span>Remote Terminal</span></div>
+    <select id="shell-select" title="Pilih Shell">
+      <option value="powershell.exe">Windows PS</option>
+      <option value="pwsh.exe">PowerShell 7</option>
+      <option value="cmd.exe">CMD</option>
+      <option value="ubuntu-wsl">Ubuntu WSL</option>
+    </select>
+    <select id="session-select" title="Sesi Aktif"></select>
+    <button class="ctrl-btn" id="btn-new-session" title="Sesi Baru">+ Baru</button>
+    <div class="spacer"></div>
+    <button class="ctrl-btn" id="btn-auto" title="Auto Enter/Y">⚡Auto</button>
+    <button class="ctrl-btn" id="btn-font-dec" title="Perkecil Font">A-</button>
+    <button class="ctrl-btn" id="btn-font-inc" title="Perbesar Font">A+</button>
+    <button class="ctrl-btn" id="btn-clear" title="Bersihkan Layar">Clear</button>
+    <button class="ctrl-btn" id="btn-theme" title="Ganti Tema">Tema</button>
+    <button class="ctrl-btn" id="btn-lock" title="Kunci / Ganti PIN">🔒</button>
+  </div>
+
+  <div id="term-wrap">
+    <div id="term-container"></div>
+  </div>
+
+  <div id="touchbar">
+    <button class="tkey" data-send="\x1b">ESC</button>
+    <button class="tkey" data-send="\t">TAB</button>
+    <button class="tkey" id="key-ctrl">CTRL</button>
+    <button class="tkey" data-send="\x1b[D">←</button>
+    <button class="tkey" data-send="\x1b[A">↑</button>
+    <button class="tkey" data-send="\x1b[B">↓</button>
+    <button class="tkey" data-send="\x1b[C">→</button>
+    <button class="tkey danger" data-send="\x03">^C</button>
+    <button class="tkey" data-send="\x0c">^L</button>
+    <button class="tkey" id="key-auto">⚡Auto</button>
+    <button class="tkey enter-key" data-send="\r">ENTER</button>
+  </div>
+
+  <div id="pin-overlay">
+    <form class="pin-card" id="pin-form">
+      <h2>🔐 Terminal Tunnel PIN</h2>
+      <p>Masukkan 6-digit PIN dari menu Tunnel pada ekstensi Terminal In-Tab.</p>
+      <input id="pin-input" type="text" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="000000" required />
+      <button type="submit">Hubungkan Terminal</button>
+      <div class="pin-err" id="pin-err"></div>
+    </form>
+  </div>
+
+  <div id="toast-wrap"></div>
+
+  <script src="/xterm.js"></script>
+  <script src="/addon-fit.js"></script>
+  <script>
+    (() => {
+      const THEME_FIRE = {
+        background: '#120707', foreground: '#fdf2f2', cursor: '#ef4444', cursorAccent: '#120707',
+        selectionBackground: '#5c1f1f', black: '#1e293b', brightBlack: '#64748b',
+        red: '#ef4444', brightRed: '#f87171', green: '#22c55e', brightGreen: '#4ade80',
+        yellow: '#eab308', brightYellow: '#facc15', blue: '#3b82f6', brightBlue: '#60a5fa',
+        magenta: '#a855f7', brightMagenta: '#c084fc', cyan: '#06b6d4', brightCyan: '#22d3ee',
+        white: '#cbd5e1', brightWhite: '#f1f5f9'
+      };
+      const THEME_ICE = {
+        background: '#050b14', foreground: '#eaf6ff', cursor: '#38bdf8', cursorAccent: '#050b14',
+        selectionBackground: '#1e3a5f', black: '#0f172a', brightBlack: '#475569',
+        red: '#f87171', brightRed: '#fca5a5', green: '#34d399', brightGreen: '#6ee7b7',
+        yellow: '#fbbf24', brightYellow: '#fde047', blue: '#38bdf8', brightBlue: '#7dd3fc',
+        magenta: '#a78bfa', brightMagenta: '#c4b5fd', cyan: '#22d3ee', brightCyan: '#67e8f9',
+        white: '#e2e8f0', brightWhite: '#f8fafc'
+      };
+
+      let themeName = localStorage.getItem('extRemoteTerm.theme') || 'aura-api';
+      if (themeName === 'aura-es') document.documentElement.setAttribute('data-theme', 'aura-es');
+
+      const toastWrap = document.getElementById('toast-wrap');
+      function showToast(msg, key = '') {
+        if (key) {
+          for (const ch of Array.from(toastWrap.children)) {
+            if (ch.dataset.tkey === key) ch.remove();
+          }
+        }
+        while (toastWrap.children.length >= 2) toastWrap.firstElementChild.remove();
+        const el = document.createElement('div');
+        el.className = 'rtoast';
+        if (key) el.dataset.tkey = key;
+        el.textContent = msg;
+        toastWrap.appendChild(el);
+        setTimeout(() => el.remove(), 2200);
+      }
+
+      const params = new URLSearchParams(location.search);
+      const urlPin = params.get('pin') || '';
+      if (urlPin) {
+        try {
+          localStorage.setItem('extRemoteTerm.pin', urlPin);
+          const clean = new URL(location.href);
+          clean.searchParams.delete('pin');
+          history.replaceState({}, '', clean.toString());
+        } catch (_) {}
+      }
+
+      let currentPin = urlPin || localStorage.getItem('extRemoteTerm.pin') || '';
+      let currentSessionId = params.get('session') || localStorage.getItem('extRemoteTerm.session') || 'remote_main';
+      let currentShell = document.getElementById('shell-select').value;
+      let fontSize = parseFloat(localStorage.getItem('extRemoteTerm.fontSize') || '13') || 13;
+      let ctrlArmed = false;
+      let autoMode = 'off';
+      let autoBuf = '';
+      let lastAutoBuf = null;
+      let autoPending = false;
+      let ws = null;
+      let reconnectTimer = null;
+
+      const connDot = document.getElementById('conn-dot');
+      const pinOverlay = document.getElementById('pin-overlay');
+      const pinErr = document.getElementById('pin-err');
+      const pinInput = document.getElementById('pin-input');
+      const sessionSelect = document.getElementById('session-select');
+      const shellSelect = document.getElementById('shell-select');
+      const btnAuto = document.getElementById('btn-auto');
+      const keyAuto = document.getElementById('key-auto');
+      const keyCtrl = document.getElementById('key-ctrl');
+
+      const term = new Terminal({
+        cursorBlink: true,
+        fontSize,
+        fontFamily: '"JetBrains Mono", Cascadia Code, Consolas, monospace',
+        lineHeight: 1.25,
+        scrollback: 5000,
+        theme: themeName === 'aura-es' ? THEME_ICE : THEME_FIRE
+      });
+      const fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.open(document.getElementById('term-container'));
+      fitAddon.fit();
+
+      const ANSI_RE = /\x1b\[[0-9;?]*[a-zA-Z]/g;
+      const DANGER_RE = /\b(delete|hapus|dihapus|remove|removed|overwrite|ditimpa|force|paksa|permanent|permanen|irreversible|destroy|drop\s+database|rm\s+-rf)\b/i;
+      const MENU_YES_RE = /^[ \t]*[>❯»➤][ \t]*\d*\.?[ \t]*yes\b/im;
+      const YESNO_RE = /\(y\/n\)|\[y\/n\]|\(yes\/no\)/i;
+      const ENTER_RE = /press enter to continue|tekan enter (untuk|buat) lanjut/i;
+      const PROCEED_RE = /do you want to (proceed|continue)\?|apakah (anda|kamu) (ingin|mau) (lanjut|melanjutkan)\??/i;
+
+      function scanAuto(chunk) {
+        if (autoMode === 'off') return;
+        autoBuf = (autoBuf + String(chunk || '').replace(ANSI_RE, '')).slice(-12000);
+        if (autoPending || autoBuf === lastAutoBuf) return;
+        const isDanger = DANGER_RE.test(autoBuf);
+        if (isDanger && autoMode === 'safe') return;
+        let reply = null;
+        if (autoMode === 'aggressive') reply = '\r';
+        else if (MENU_YES_RE.test(autoBuf) || PROCEED_RE.test(autoBuf) || ENTER_RE.test(autoBuf)) reply = '\r';
+        else if (YESNO_RE.test(autoBuf)) reply = 'y\r';
+        if (!reply) return;
+        autoPending = true;
+        setTimeout(() => {
+          sendInput(reply);
+          lastAutoBuf = autoBuf;
+          autoPending = false;
+        }, 450);
+      }
+
+      function setAutoMode(mode) {
+        autoMode = mode;
+        autoBuf = '';
+        lastAutoBuf = null;
+        btnAuto.classList.toggle('active', mode === 'safe');
+        btnAuto.classList.toggle('aggressive', mode === 'aggressive');
+        keyAuto.classList.toggle('active', mode === 'safe' || mode === 'aggressive');
+        const labelMap = {
+          off: 'Auto-respond dimatikan.',
+          safe: '⚡ Auto-respond AMAN aktif.',
+          aggressive: '🔥 Auto-respond AGRESIF aktif.'
+        };
+        showToast(labelMap[mode] || 'Auto-respond diubah.', 'auto-mode');
+      }
+
+      function cycleAutoMode() {
+        const order = ['off', 'safe', 'aggressive'];
+        const next = order[(order.indexOf(autoMode) + 1) % order.length];
+        setAutoMode(next);
+      }
+
+      function sendInput(data) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'input', data }));
+        }
+      }
+
+      term.onData((data) => {
+        if (ctrlArmed && data.length === 1) {
+          const code = data.toUpperCase().charCodeAt(0);
+          ctrlArmed = false;
+          keyCtrl.classList.remove('active');
+          if (code >= 64 && code <= 95) {
+            sendInput(String.fromCharCode(code - 64));
+            return;
+          }
+        }
+        sendInput(data);
+      });
+
+      function sendResize() {
+        fitAddon.fit();
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+        }
+      }
+
+      window.addEventListener('resize', () => sendResize());
+
+      async function refreshSessions() {
+        try {
+          const hdrs = currentPin ? { 'x-terminal-pin': currentPin } : {};
+          const res = await fetch('/api/sessions', { headers: hdrs });
+          if (res.status === 401) {
+            pinOverlay.classList.add('show');
+            return false;
+          }
+          const data = await res.json();
+          const list = Array.isArray(data.sessions) ? data.sessions : [];
+          if (!list.some(s => s.id === currentSessionId)) {
+            list.unshift({ id: currentSessionId, shell: currentShell });
+          }
+          sessionSelect.innerHTML = '';
+          for (const s of list) {
+            const opt = document.createElement('option');
+            opt.value = s.id;
+            opt.textContent = `${s.id} (${s.shell || 'shell'})`;
+            if (s.id === currentSessionId) opt.selected = true;
+            sessionSelect.appendChild(opt);
+          }
+          return true;
+        } catch (_) {
+          return true;
+        }
+      }
+
+      async function connectWs() {
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+        connDot.className = 'dot';
+
+        const ok = await refreshSessions();
+        if (!ok) return;
+
+        fitAddon.fit();
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const qs = new URLSearchParams({
+          session: currentSessionId,
+          shell: currentShell,
+          cols: String(term.cols || 80),
+          rows: String(term.rows || 24)
+        });
+        if (currentPin) qs.set('pin', currentPin);
+        ws = new WebSocket(`${proto}//${location.host}/ws?${qs.toString()}`);
+
+        ws.addEventListener('open', () => {
+          connDot.className = 'dot ok';
+          pinOverlay.classList.remove('show');
+          try { localStorage.setItem('extRemoteTerm.session', currentSessionId); } catch (_) {}
+          sendResize();
+          term.focus();
+        });
+
+        ws.addEventListener('message', (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data || '{}'));
+            if (msg.type === 'output' && typeof msg.data === 'string') {
+              term.write(msg.data);
+              scanAuto(msg.data);
+            } else if (msg.type === 'connected') {
+              refreshSessions();
+            } else if (msg.type === 'error') {
+              showToast(msg.error || 'Terminal error', 'ws-err');
+            }
+          } catch (_) {}
+        });
+
+        ws.addEventListener('close', (ev) => {
+          connDot.className = 'dot err';
+          if (ev.code === 4401) {
+            pinOverlay.classList.add('show');
+            pinErr.textContent = 'PIN salah atau sesi terkunci.';
+            return;
+          }
+          reconnectTimer = setTimeout(connectWs, 2500);
+        });
+      }
+
+      document.getElementById('pin-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        pinErr.textContent = '';
+        const entered = pinInput.value.trim();
+        try {
+          const res = await fetch('/api/auth/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: entered })
+          });
+          if (!res.ok) {
+            pinErr.textContent = 'PIN tidak valid.';
+            return;
+          }
+          currentPin = entered;
+          try { localStorage.setItem('extRemoteTerm.pin', entered); } catch (_) {}
+          pinOverlay.classList.remove('show');
+          connectWs();
+        } catch (err) {
+          pinErr.textContent = err.message || 'Gagal verifikasi PIN.';
+        }
+      });
+
+      document.getElementById('btn-new-session').addEventListener('click', () => {
+        currentSessionId = 'remote_' + Date.now().toString(36);
+        term.clear();
+        connectWs();
+      });
+
+      sessionSelect.addEventListener('change', () => {
+        currentSessionId = sessionSelect.value;
+        term.clear();
+        connectWs();
+      });
+
+      shellSelect.addEventListener('change', () => {
+        currentShell = shellSelect.value;
+        currentSessionId = 'remote_' + Date.now().toString(36);
+        term.clear();
+        connectWs();
+      });
+
+      btnAuto.addEventListener('click', cycleAutoMode);
+      keyAuto.addEventListener('click', cycleAutoMode);
+
+      keyCtrl.addEventListener('click', () => {
+        ctrlArmed = !ctrlArmed;
+        keyCtrl.classList.toggle('active', ctrlArmed);
+        term.focus();
+      });
+
+      document.getElementById('btn-font-dec').addEventListener('click', () => {
+        fontSize = Math.max(9, fontSize - 1);
+        term.options.fontSize = fontSize;
+        try { localStorage.setItem('extRemoteTerm.fontSize', String(fontSize)); } catch (_) {}
+        sendResize();
+      });
+      document.getElementById('btn-font-inc').addEventListener('click', () => {
+        fontSize = Math.min(24, fontSize + 1);
+        term.options.fontSize = fontSize;
+        try { localStorage.setItem('extRemoteTerm.fontSize', String(fontSize)); } catch (_) {}
+        sendResize();
+      });
+      document.getElementById('btn-clear').addEventListener('click', () => term.clear());
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        themeName = themeName === 'aura-es' ? 'aura-api' : 'aura-es';
+        document.documentElement.setAttribute('data-theme', themeName);
+        term.options.theme = themeName === 'aura-es' ? THEME_ICE : THEME_FIRE;
+        try { localStorage.setItem('extRemoteTerm.theme', themeName); } catch (_) {}
+      });
+      document.getElementById('btn-lock').addEventListener('click', () => {
+        currentPin = '';
+        try { localStorage.removeItem('extRemoteTerm.pin'); } catch (_) {}
+        if (ws) { try { ws.close(); } catch (_) {} }
+        pinOverlay.classList.add('show');
+        pinInput.focus();
+      });
+
+      document.querySelectorAll('#touchbar .tkey[data-send]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const seq = btn.getAttribute('data-send')
+            .replace(/\\x1b/g, '\x1b')
+            .replace(/\\x03/g, '\x03')
+            .replace(/\\x0c/g, '\x0c')
+            .replace(/\\r/g, '\r')
+            .replace(/\\t/g, '\t');
+          sendInput(seq);
+          term.focus();
+        });
+      });
+
+      connectWs();
+    })();
+  </script>
+</body>
+</html>
