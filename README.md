@@ -11,7 +11,7 @@
 
 <p align="center">
   <b>Bosan bolak-balik Alt+Tab antara browser dan terminal saat coding atau browsing?</b><br>
-  <b>Local Terminal In-Tab</b> adalah ekstensi browser modern bertenaga <b>Chrome Native Messaging Host</b> & <b>Xterm.js</b> yang menghadirkan shell lokal sungguhan (PowerShell, CMD, WSL) langsung di tab browser Anda — lengkap dengan fitur <b>Auto Enter pintar (⚡)</b>, <b>Split Screen ganda (🪟)</b>, dan <b>Multi-Tab multi-shell</b>!
+  <b>Local Terminal In-Tab</b> adalah ekstensi browser modern bertenaga <b>Chrome Native Messaging Host</b> & <b>Xterm.js</b> yang menghadirkan shell lokal sungguhan (PowerShell, CMD, WSL) langsung di tab browser Anda — lengkap dengan fitur <b>Auto Enter pintar (⚡)</b>, <b>Split Screen ganda (🪟)</b>, <b>Multi-Tab multi-shell</b>, serta <b>Remote Terminal</b> yang dapat diakses langsung melalui aplikasi Android <b>ZOZ Router</b>!
 </p>
 
 ---
@@ -35,6 +35,7 @@
 ## 🌟 Fitur Utama
 
 - **In-Browser Terminal**: Akses command line lokal langsung dari tab browser tanpa perlu beralih aplikasi.
+- **Remote Terminal (Aplikasi Android ZOZ Router & Web Remote)**: Akses dan kendalikan sesi terminal lokal secara jarak jauh melalui aplikasi Android **ZOZ Router** (atau browser remote) menggunakan Cloudflare Quick Tunnel, QR Code pairing instan, dan autentikasi PIN 6-digit.
 - **Smart Respond & Manual Action Buttons**:
   - ⚡ **Auto Enter/Y (Mode Petir)**: Mendeteksi dan otomatis merespons prompt CLI konfirmasi seperti `(y/n)` atau `[Enter]`. Tersedia opsi **Aman** (melewati prompt yang berisiko/destruktif) dan **Agresif** (langsung auto-respond semua prompt).
   - 🌊 **Kirim Enter Manual (Mode Ombak)**: Mengirimkan sinyal `Enter (\r)` instan ke panel aktif hanya dengan sekali klik tanpa perlu menyentuh keyboard fisik.
@@ -57,6 +58,21 @@ Di setiap header panel terminal, terdapat tombol aksi pintar:
 
 ---
 
+## 📱 Remote Terminal (Aplikasi Android ZOZ Router)
+
+Ekstensi ini sekarang dilengkapi fitur **Remote Terminal** sehingga sesi terminal lokal di PC Windows Anda dapat diakses dan dikendalikan langsung dari **aplikasi Android ZOZ Router** maupun browser lain:
+
+- **Pairing Cepat via QR Code & PIN 6-Digit**: Saat Remote Tunnel diaktifkan, server menghasilkan URL tunnel (`trycloudflare.com`), PIN 6-digit, serta QR Code pairing (memuat parameter `pin` dan `remote_host`) yang siap dipindai dari aplikasi Android **ZOZ Router**.
+- **Sinkronisasi Real-Time (WebSocket & SSE)**: Mendukung protokol koneksi terminal jarak jauh (`/api/terminal/ws`) maupun antarmuka web bawaan (`host/remote.html`).
+- **Keamanan Lokal**: Dilindungi PIN acak 6-digit yang tersimpan secara lokal di `host/tunnel-state.json` (tidak ikut tersinkron ke repositori).
+
+### Cara Menggunakan Remote Terminal
+1. Buka **Local Terminal In-Tab** di browser, lalu klik tombol **Remote Tunnel** pada toolbar untuk membuka panel tunnel.
+2. Aktifkan tunnel hingga status aktif dan **QR Code** serta **PIN 6-digit** muncul.
+3. Buka aplikasi Android **ZOZ Router**, lalu pindai QR Code pairing tersebut (atau masukkan URL & PIN secara manual) untuk mulai mengoperasikan terminal dari perangkat Android Anda.
+
+---
+
 ## 🏗️ Struktur Proyek
 
 ```text
@@ -65,6 +81,8 @@ terminal-extension/
 │   └── screenshots/              # Cuplikan antarmuka & preview
 ├── host/
 │   ├── host.js                   # Node.js Native Messaging host backend
+│   ├── tunnel-server.js          # Server HTTP/WebSocket & Cloudflare Tunnel untuk Remote Terminal
+│   ├── remote.html               # Antarmuka web klien Remote Terminal
 │   ├── host-manifest-template.json # Template manifest Native Host
 │   ├── run_host.bat              # Runner batch file untuk host Node.js
 │   └── package.json              # Dependency backend host
